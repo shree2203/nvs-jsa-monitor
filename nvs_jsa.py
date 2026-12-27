@@ -166,19 +166,54 @@ def read_board(page, timeout=40.0) -> list[dict]:
                        "Try --once --show --list and check the page layout or connection.")
 
 
+
 def fetch(show: bool) -> list[dict]:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=not show)
+
         try:
-            page = browser.new_page(locale="en-IN", viewport={"width": 1440, "height": 950},
-                                    accept_downloads=False)
-            response = page.goto(HOME, wait_until="domcontentloaded", timeout=60000)
+            page = browser.new_page(
+                locale="en-IN",
+                viewport={"width": 1440, "height": 950},
+                accept_downloads=False
+            )
+
+            page.on(
+                "requestfailed",
+                lambda request: log(
+                    f"Request failed: {request.resource_type} "
+                    f"({request.failure})"
+                )
+            )
+
+            log(f"Connecting to {HOME}")
+
+            response = page.goto(
+                HOME,
+                wait_until="commit",
+                timeout=120000
+            )
+
             if response is None or not response.ok:
-                raise RuntimeError(f"Homepage request failed (HTTP {response.status if response else 'unknown'}).")
+                raise RuntimeError(
+                    "Homepage request failed."
+                )
+
             host = (urlsplit(page.url).hostname or "").lower()
+
             if host != "navodaya.gov.in" and not host.endswith(".navodaya.gov.in"):
-                raise RuntimeError("Unexpected redirect away from Navodaya.")
-            return read_board(page)
+                raise RuntimeError("Unexpected website redirect.")
+
+            log(f"Homepage responded: HTTP {response.status}")
+            log("Waiting for notice data...")
+
+            page.locator("body").wait_for(
+                state="attached",
+                timeout=60000
+            )
+
+            return read_board(page, timeout=90)
+
         finally:
             browser.close()
 
