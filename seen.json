@@ -1,6 +1,6 @@
 {
   "initialized": false,
   "seen": [],
-  "failures": 2,
-  "failure_alerted": false
+  "failures": 3,
+  "failure_alerted": true
 }
