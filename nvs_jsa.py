@@ -167,55 +167,79 @@ def read_board(page, timeout=40.0) -> list[dict]:
 
 
 
-def fetch(show: bool) -> list[dict]:
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=not show)
 
-        try:
-            page = browser.new_page(
-                locale="en-IN",
-                viewport={"width": 1440, "height": 950},
-                accept_downloads=False
+def fetch(show: bool = False) -> list[dict]:
+    from urllib.request import Request, urlopen
+
+    base = "https://navodaya.gov.in"
+    endpoint = base + "/api/public/media"
+    notices = []
+    page_number = 1
+
+    while True:
+        query = urlencode({
+            "organization_id": 100,
+            "media_type_id": 9,
+            "page": page_number,
+            "limit": 100
+        })
+
+        request = Request(
+            endpoint + "?" + query,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "NVS-JSA-Monitor/1.0"
+            }
+        )
+
+        log(f"Fetching NVS notices API, page {page_number}")
+
+        with urlopen(request, timeout=45) as response:
+            log(f"API returned HTTP {response.status}")
+            payload = json.load(response)
+
+        if payload.get("success") is not True:
+            raise RuntimeError("NVS API returned an unsuccessful response.")
+
+        data = payload["data"]
+        items = data["items"]
+        meta = data["meta"]
+
+        if not isinstance(items, list) or not items:
+            raise RuntimeError("NVS API returned an empty or invalid notice list.")
+
+        for item in items:
+            english = (item.get("title_english") or "").strip()
+            hindi = (item.get("title_hindi") or "").strip()
+            title = english or hindi
+
+            raw_url = (
+                item.get("external_url")
+                if item.get("source_type") == "EXTERNAL"
+                else item.get("download_url") or item.get("hindi_download_url")
             )
+            url = urljoin(base, raw_url) if raw_url else HOME
 
-            page.on(
-                "requestfailed",
-                lambda request: log(
-                    f"Request failed: {request.resource_type} "
-                    f"({request.failure})"
-                )
-            )
+            if not title or urlsplit(url).scheme not in {"http", "https"}:
+                raise RuntimeError("Invalid notice title or link.")
 
-            log(f"Connecting to {HOME}")
+            if hindi and not is_jsa({"title": title, "url": url}):
+                if is_jsa({"title": hindi, "url": url}):
+                    title = f"{title} | {hindi}"
 
-            response = page.goto(
-                HOME,
-                wait_until="commit",
-                timeout=120000
-            )
+            notices.append({"title": title, "url": url})
 
-            if response is None or not response.ok:
-                raise RuntimeError(
-                    "Homepage request failed."
-                )
+        if meta["hasNextPage"] is False:
+            break
 
-            host = (urlsplit(page.url).hostname or "").lower()
+        if meta["hasNextPage"] is not True or page_number >= 20:
+            raise RuntimeError("NVS API pagination could not be completed.")
 
-            if host != "navodaya.gov.in" and not host.endswith(".navodaya.gov.in"):
-                raise RuntimeError("Unexpected website redirect.")
+        page_number += 1
 
-            log(f"Homepage responded: HTTP {response.status}")
-            log("Waiting for notice data...")
+    log(f"Retrieved {len(notices)} notices from NVS API")
+    return notices
 
-            page.locator("body").wait_for(
-                state="attached",
-                timeout=60000
-            )
-
-            return read_board(page, timeout=90)
-
-        finally:
-            browser.close()
 
 
 def popup(title: str, body: str, wait: bool) -> None:
