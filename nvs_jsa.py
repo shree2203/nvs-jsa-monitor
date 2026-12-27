@@ -194,9 +194,23 @@ def fetch(show: bool = False) -> list[dict]:
 
         log(f"Fetching NVS notices API, page {page_number}")
 
-        with urlopen(request, timeout=45) as response:
-            log(f"API returned HTTP {response.status}")
-            payload = json.load(response)
+        import subprocess
+
+        result = subprocess.run(
+            [
+                "curl", "-4", "-f", "-sS",
+                "--connect-timeout", "15",
+                "--max-time", "45",
+                "-H", "Accept: application/json",
+                endpoint + "?" + query
+            ],
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        
+        payload = json.loads(result.stdout)
+        log("API response successfully received")
 
         if payload.get("success") is not True:
             raise RuntimeError("NVS API returned an unsuccessful response.")
