@@ -166,51 +166,36 @@ def read_board(page, timeout=40.0) -> list[dict]:
                        "Try --once --show --list and check the page layout or connection.")
 
 
-
-
 def fetch(show: bool = False) -> list[dict]:
     from urllib.request import Request, urlopen
 
     base = "https://navodaya.gov.in"
-    endpoint = base + "/api/public/media"
+    relay = os.getenv("NVS_RELAY_URL", "").strip()
+    key = os.getenv("NVS_RELAY_KEY", "").strip()
+    if not relay or not key:
+        raise RuntimeError("Configure NVS_RELAY_URL and NVS_RELAY_KEY in GitHub Actions secrets.")
+    parsed = urlsplit(relay)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.query or parsed.fragment:
+        raise RuntimeError("NVS_RELAY_URL must be an HTTPS endpoint without a query or fragment.")
     notices = []
     page_number = 1
 
     while True:
-        query = urlencode({
-            "organization_id": 100,
-            "media_type_id": 9,
-            "page": page_number,
-            "limit": 100
-        })
-
+        query = urlencode({"page": page_number})
         request = Request(
-            endpoint + "?" + query,
+            relay + "?" + query,
             headers={
                 "Accept": "application/json",
+                "Authorization": "Bearer " + key,
                 "User-Agent": "NVS-JSA-Monitor/1.0"
             }
         )
 
-        log(f"Fetching NVS notices API, page {page_number}")
+        log(f"Fetching NVS notices via Cloudflare relay, page {page_number}")
 
-        import subprocess
-
-        result = subprocess.run(
-            [
-                "curl", "-4", "-f", "-sS",
-                "--connect-timeout", "15",
-                "--max-time", "45",
-                "-H", "Accept: application/json",
-                endpoint + "?" + query
-            ],
-            capture_output=True,
-            text=True,
-            check=True
-        )
-        
-        payload = json.loads(result.stdout)
-        log("API response successfully received")
+        with urlopen(request, timeout=60) as response:
+            log(f"Relay returned HTTP {response.status}")
+            payload = json.load(response)
 
         if payload.get("success") is not True:
             raise RuntimeError("NVS API returned an unsuccessful response.")
@@ -233,7 +218,6 @@ def fetch(show: bool = False) -> list[dict]:
                 else item.get("download_url") or item.get("hindi_download_url")
             )
             url = urljoin(base, raw_url) if raw_url else HOME
-
             if not title or urlsplit(url).scheme not in {"http", "https"}:
                 raise RuntimeError("Invalid notice title or link.")
 
@@ -245,15 +229,12 @@ def fetch(show: bool = False) -> list[dict]:
 
         if meta["hasNextPage"] is False:
             break
-
         if meta["hasNextPage"] is not True or page_number >= 20:
             raise RuntimeError("NVS API pagination could not be completed.")
-
         page_number += 1
 
     log(f"Retrieved {len(notices)} notices from NVS API")
     return notices
-
 
 
 def popup(title: str, body: str, wait: bool) -> None:
