@@ -51,6 +51,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           NOTICE_MODE: ${{ vars.NOTICE_MODE }}
+          NVS_RELAY_URL: ${{ secrets.NVS_RELAY_URL }}
+          NVS_RELAY_KEY: ${{ secrets.NVS_RELAY_KEY }}
         run: python cloud_monitor.py
 
       - name: Persist notice history
@@ -64,4 +66,3 @@ jobs:
           git add seen.json
           git commit -m "Update NVS monitor state"
           git push origin "HEAD:$DEFAULT_BRANCH"
-
